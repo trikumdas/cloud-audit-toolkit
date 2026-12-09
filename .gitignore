@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+reports/
+*.json
+*.md
+!README.md
