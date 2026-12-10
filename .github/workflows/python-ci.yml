@@ -1,0 +1,38 @@
+name: Python Audit Toolkit CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-smoke-test:
+    name: Lint & CLI Smoke Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies & Linter
+        run: |
+          python -m pip install --upgrade pip
+          pip install boto3 ruff
+
+      - name: Run Ruff Code Linter
+        run: ruff check .
+
+      - name: Run CLI Smoke Tests
+        run: |
+          python aws_cost_audit.py --help
+          python ssl_health_monitor.py --help
+          python ssl_health_monitor.py github.com
