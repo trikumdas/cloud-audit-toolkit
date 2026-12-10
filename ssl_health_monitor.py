@@ -12,7 +12,7 @@ import ssl
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 
@@ -30,16 +30,18 @@ def inspect_ssl_certificate(hostname: str, port: int, timeout: float) -> dict:
     """Connect over TLS and extract certificate expiration, issuer, and TLS version."""
     context = ssl.create_default_context()
     try:
-        with socket.create_connection((hostname, port), timeout=timeout) as raw_sock:
-            with context.wrap_socket(raw_sock, server_hostname=hostname) as tls_sock:
-                cert = tls_sock.getpeercert()
-                tls_version = tls_sock.version() or "Unknown"
+        with (
+            socket.create_connection((hostname, port), timeout=timeout) as raw_sock,
+            context.wrap_socket(raw_sock, server_hostname=hostname) as tls_sock,
+        ):
+            cert = tls_sock.getpeercert()
+            tls_version = tls_sock.version() or "Unknown"
 
         not_after_raw = cert.get("notAfter", "")
         expires_at = datetime.strptime(not_after_raw, "%b %d %H:%M:%S %Y %Z").replace(
-            tzinfo=timezone.utc
+            tzinfo=UTC
         )
-        days_remaining = (expires_at - datetime.now(timezone.utc)).days
+        days_remaining = (expires_at - datetime.now(UTC)).days
 
         issuer_fields = dict(item[0] for item in cert.get("issuer", ()))
         issuer = issuer_fields.get("organizationName") or issuer_fields.get(
@@ -63,7 +65,7 @@ def inspect_ssl_certificate(hostname: str, port: int, timeout: float) -> dict:
             "issuer": "-",
             "ssl_error": exc.verify_message or str(exc),
         }
-    except Exception as exc:
+    except (ssl.SSLError, OSError) as exc:
         return {
             "ssl_valid": False,
             "days_remaining": -1,
@@ -89,7 +91,7 @@ def inspect_http_endpoint(url: str, timeout: float) -> dict:
     except urllib.error.HTTPError as exc:
         latency_ms = round((time.perf_counter() - start) * 1000, 1)
         return {"http_status": exc.code, "latency_ms": latency_ms, "http_error": exc.reason}
-    except Exception as exc:
+    except (urllib.error.URLError, OSError, ValueError) as exc:
         latency_ms = round((time.perf_counter() - start) * 1000, 1)
         return {"http_status": 0, "latency_ms": latency_ms, "http_error": str(exc)}
 
@@ -100,9 +102,12 @@ def check_target(target: str, warn_days: int, crit_days: int, timeout: float) ->
     http_info = inspect_http_endpoint(url, timeout)
 
     # Determine overall health status
-    if not ssl_info["ssl_valid"] or ssl_info["days_remaining"] <= crit_days:
-        severity = "CRITICAL"
-    elif http_info["http_status"] == 0 or http_info["http_status"] >= 500:
+    if (
+        not ssl_info["ssl_valid"]
+        or ssl_info["days_remaining"] <= crit_days
+        or http_info["http_status"] == 0
+        or http_info["http_status"] >= 500
+    ):
         severity = "CRITICAL"
     elif ssl_info["days_remaining"] <= warn_days or http_info["http_status"] >= 400:
         severity = "WARNING"
@@ -125,7 +130,7 @@ def check_target(target: str, warn_days: int, crit_days: int, timeout: float) ->
 
 
 def render_markdown(results: list[dict], warn_days: int) -> str:
-    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    now_utc = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     lines = [
         "# SSL/TLS & Endpoint Health Report",
         "",

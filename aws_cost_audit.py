@@ -8,7 +8,7 @@ stale EBS snapshots, and stopped EC2 instances, outputting a Markdown or JSON re
 import argparse
 import json
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import boto3
 from botocore.exceptions import ClientError, NoCredentialsError
@@ -80,7 +80,7 @@ def audit_stale_snapshots(ec2, older_than_days: int) -> list[dict]:
             if ebs and ebs.get("SnapshotId"):
                 ami_snapshot_ids.add(ebs["SnapshotId"])
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=older_than_days)
+    cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
     findings = []
     paginator = ec2.get_paginator("describe_snapshots")
     for page in paginator.paginate(OwnerIds=["self"]):
@@ -89,7 +89,7 @@ def audit_stale_snapshots(ec2, older_than_days: int) -> list[dict]:
             start_time = snap["StartTime"]
             if start_time < cutoff and snap_id not in ami_snapshot_ids:
                 size_gb = snap.get("VolumeSize", 0)
-                age_days = (datetime.now(timezone.utc) - start_time).days
+                age_days = (datetime.now(UTC) - start_time).days
                 findings.append({
                     "snapshot_id": snap_id,
                     "volume_id": snap.get("VolumeId", "-"),
@@ -245,7 +245,7 @@ def main():
     report = {
         "account_id": account_id,
         "region": args.region,
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
         "snapshot_threshold_days": args.snapshot_days,
         "summary": {
             "unattached_volumes_count": len(volumes),
